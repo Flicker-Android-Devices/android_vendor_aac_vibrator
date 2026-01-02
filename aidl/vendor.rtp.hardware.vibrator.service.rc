@@ -11,7 +11,7 @@ service vendor.rtp.vibrator /vendor/bin/hw/vendor.rtp.hardware.vibrator.service
     setenv RICHTAP_DEVICE_PATH  /dev/aw8697_haptic
     setenv ENV_RICHTAP_CONFIG_PATH /vendor/etc/aac_richtap.config
 
-on late-init
+on post-fs-data
     write /sys/class/leds/vibrator/trigger "transient"
 
 on property:sys.boot_completed=1
