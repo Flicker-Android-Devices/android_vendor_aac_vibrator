@@ -21,8 +21,8 @@
  */
 
 /*
- * Changes from Qualcomm Innovation Center, Inc. are provided under the following license:
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Changes from Qualcomm Technologies, Inc. are provided under the following license:
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  * SPDX-License-Identifier: BSD-3-Clause-Clear
  */
 
@@ -1021,25 +1021,12 @@ ndk::ScopedAStatus VibratorOL::getCompositionSizeMax(int32_t* maxSize) {
     return ndk::ScopedAStatus::ok();
 }
 
-ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimitive>* supported) {
-    if (ledVib.mDetected || !ff.mSupportEffects)
-        return ndk::ScopedAStatus::ok();
-
-    *supported =  {
-        CompositePrimitive::NOOP,   CompositePrimitive::CLICK,
-        CompositePrimitive::THUD,   CompositePrimitive::SPIN,
-        CompositePrimitive::QUICK_RISE, CompositePrimitive::SLOW_RISE,
-        CompositePrimitive::QUICK_FALL, CompositePrimitive::LIGHT_TICK,
-        CompositePrimitive::LOW_TICK,
-    };
-    return ndk::ScopedAStatus::ok();
-}
-
 #ifndef USE_XIAOMI_AW8697
 static int getPrimitiveDurationFromSysfs(uint32_t primitive_id, int32_t* durationMs) {
     int count = 0;
     int fd = 0;
     int ret = 0;
+    int saved_ret = 0;
     /* the Max primitive id is 32767, so define the size of primitive_buf to 6 */
     char primitive_buf[6];
     /* the max primitive_duration is the max value of int32, so define the size to 10 */
@@ -1088,15 +1075,50 @@ static int getPrimitiveDurationFromSysfs(uint32_t primitive_id, int32_t* duratio
     *durationMs /= 1000;
 
 close_fd:
+    saved_ret = ret;
     ret = TEMP_FAILURE_RETRY(close(fd));
     if (ret < 0) {
         ALOGE("close primitive duration device failed, errno = %d", errno);
         return ret;
     }
 
-    return ret;
+    return saved_ret;
 }
 #endif
+
+ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimitive>* supported) {
+    if (ledVib.mDetected || !ff.mSupportEffects)
+        return ndk::ScopedAStatus::ok();
+
+#if defined(USE_EFFECT_STREAM) || defined(USE_XIAOMI_AW8697)
+    *supported = {
+        CompositePrimitive::NOOP,   CompositePrimitive::CLICK,
+        CompositePrimitive::THUD,   CompositePrimitive::SPIN,
+        CompositePrimitive::QUICK_RISE, CompositePrimitive::SLOW_RISE,
+        CompositePrimitive::QUICK_FALL, CompositePrimitive::LIGHT_TICK,
+        CompositePrimitive::LOW_TICK,
+    };
+    return ndk::ScopedAStatus::ok();
+#else
+    static const std::vector<CompositePrimitive> all_primitives = {
+        CompositePrimitive::NOOP,   CompositePrimitive::CLICK,
+        CompositePrimitive::THUD,   CompositePrimitive::SPIN,
+        CompositePrimitive::QUICK_RISE, CompositePrimitive::SLOW_RISE,
+        CompositePrimitive::QUICK_FALL, CompositePrimitive::LIGHT_TICK,
+        CompositePrimitive::LOW_TICK,
+    };
+
+    supported->clear();
+    for (auto p : all_primitives) {
+        int32_t durationMs = 0;
+        int ret = getPrimitiveDurationFromSysfs(static_cast<uint32_t>(p), &durationMs);
+        if (ret == 0 && durationMs > 0)
+            supported->push_back(p);
+    }
+
+    return ndk::ScopedAStatus::ok();
+#endif
+}
 
 ndk::ScopedAStatus VibratorOL::getPrimitiveDuration(CompositePrimitive primitive,
                                                   int32_t* durationMs) {
