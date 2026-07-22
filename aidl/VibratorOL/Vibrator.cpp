@@ -1070,6 +1070,7 @@ static int getPrimitiveDurationFromSysfs(uint32_t primitive_id, int32_t* duratio
         ALOGE("read primitive %d failed, errno = %d", primitive_id, errno);
         goto close_fd;
     }
+    ret = 0;
 
     *durationMs = atoi(primitive_duration);
     *durationMs /= 1000;
@@ -1112,7 +1113,7 @@ ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimi
     for (auto p : all_primitives) {
         int32_t durationMs = 0;
         int ret = getPrimitiveDurationFromSysfs(static_cast<uint32_t>(p), &durationMs);
-        if (ret == 0 && durationMs > 0)
+        if (ret >= 0)
             supported->push_back(p);
     }
 
