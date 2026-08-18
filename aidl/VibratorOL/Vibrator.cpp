@@ -885,7 +885,7 @@ ndk::ScopedAStatus VibratorOL::perform(Effect effect, EffectStrength es, const s
     long playLengthMs;
     int ret;
 
-    if (ledVib.mDetected)
+    if (ledVib.mDetected || !ff.mSupportEffects)
         return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 
 #ifdef USE_XIAOMI_AW8697
@@ -939,7 +939,7 @@ ndk::ScopedAStatus VibratorOL::perform(Effect effect, EffectStrength es, const s
 }
 
 ndk::ScopedAStatus VibratorOL::getSupportedEffects(std::vector<Effect>* _aidl_return) {
-    if (ledVib.mDetected)
+    if (ledVib.mDetected || !ff.mSupportEffects)
         return ndk::ScopedAStatus::ok();
 
 #ifdef USE_XIAOMI_AW8697
@@ -980,10 +980,7 @@ ndk::ScopedAStatus VibratorOL::setAmplitude(float amplitude) {
     uint8_t tmp;
     int ret;
 
-    if (ledVib.mDetected)
-        return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
-
-    if (!ff.mSupportGain)
+    if (ledVib.mDetected || !ff.mSupportGain)
         return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 
     ALOGD("Vibrator set amplitude: %f", amplitude);
@@ -1025,6 +1022,9 @@ ndk::ScopedAStatus VibratorOL::getCompositionSizeMax(int32_t* maxSize) {
 }
 
 ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimitive>* supported) {
+    if (ledVib.mDetected || !ff.mSupportEffects)
+        return ndk::ScopedAStatus::ok();
+
     *supported =  {
         CompositePrimitive::NOOP,   CompositePrimitive::CLICK,
         CompositePrimitive::THUD,   CompositePrimitive::SPIN,
@@ -1106,6 +1106,9 @@ ndk::ScopedAStatus VibratorOL::getPrimitiveDuration(CompositePrimitive primitive
 #ifndef USE_XIAOMI_AW8697
     int ret = 0;
 #endif
+
+    if (ledVib.mDetected || !ff.mSupportEffects)
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 
 #ifdef USE_EFFECT_STREAM
     primitive_id |= PRIMITIVE_ID_MASK ;
@@ -1232,6 +1235,9 @@ ndk::ScopedAStatus VibratorOL::compose(const std::vector<CompositeEffect>& compo
                                      const std::shared_ptr<IVibratorCallback>& callback) {
     int status, nfd = 0, durationMs = 0, timeoutMs = 0;
     struct epoll_event events;
+
+    if (ledVib.mDetected || !ff.mSupportEffects)
+        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 
     if (composite.size() > ComposeSizeMax) {
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
