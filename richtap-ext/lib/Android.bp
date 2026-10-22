@@ -1,0 +1,13 @@
+cc_prebuilt_library_shared {
+    name: "libaacvibrator",
+    arch: {
+        arm64: {
+            srcs: ["libaacvibrator.so"],
+        }
+    },
+    shared_libs: ["libc++", "libc", "libcutils", "libdl", "liblog", "libm", "libutils"],
+    strip: {
+        none:true,
+    },
+    vendor: true,
+}
