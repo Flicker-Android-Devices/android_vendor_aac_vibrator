@@ -4,6 +4,9 @@ cc_library_shared {
     cflags: Common_CFlags + select(soong_config_variable("qti_vibrator", "use_effect_stream"), {
         true: ["-DUSE_EFFECT_STREAM"],
         default: [],
+    }) + select(soong_config_variable("qti_vibrator", "use_xiaomi_aw8697"), {
+        true: ["-DUSE_XIAOMI_AW8697"],
+        default: [],
     }),
     srcs: [
         "Vibrator.cpp",

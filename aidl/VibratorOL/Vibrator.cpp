@@ -205,6 +205,130 @@ bool InputFFDevice::isPresent() {
     return (mVibraFd != INVALID_VALUE);
 }
 
+#ifdef USE_XIAOMI_AW8697
+// Xiaomi AW8697 RTP effect IDs (Kernel aw8697_rtp_name index + 10)
+enum XiaomiRtpEffect : int {
+    RTP_GESTURE_UPSLIDE       = 72,  // Gesture_UpSlide_RTP.bin
+    RTP_UNLOCK_FAILED         = 76,  // Unlock_Failed_RTP.bin
+    RTP_UNINSTALL_DIALOG      = 84,  // uninstall_dialog_rtp.bin
+    RTP_SCREENSHOT            = 85,  // screenshot_rtp.bin
+    RTP_LOCKSCREEN_CAMERA     = 86,  // lockscreen_camera_entry_rtp.bin
+    RTP_LAUNCHER_ICON_SEL     = 88,  // launcher_icon_selection_rtp.bin
+    RTP_NEW_ICONFOLDER        = 91,  // new_iconfolder_rtp.bin
+    RTP_NOTIFICATION_REMOVE   = 92,  // notification_remove_rtp.bin
+    RTP_GESTURE_BACK_PULL     = 162, // Gesture_Back_Pull_RTP.bin
+    RTP_GESTURE_BACK_RELEASE  = 163, // Gesture_Back_Release_RTP.bin
+    RTP_ALERT                 = 164, // alert_rtp.bin
+    RTP_FEEDBACK_NEGATIVE_LT  = 165, // feedback_negative_light_rtp.bin
+    RTP_FEEDBACK_NEUTRAL      = 166, // feedback_neutral_rtp.bin
+    RTP_FEEDBACK_POSITIVE     = 167, // feedback_positive_rtp.bin
+    RTP_FINGERPRINT_RECORD    = 168, // fingerprint_record_rtp.bin
+    RTP_LOCKDOWN              = 169, // lockdown_rtp.bin
+    RTP_TODO_ALLDONE          = 171, // todo_alldone_rtp.bin
+};
+
+static long getRtpDurationMs(int rtpId) {
+    switch (rtpId) {
+    case RTP_GESTURE_UPSLIDE:       return 208; // 4985 bytes @ 24kHz
+    case RTP_UNLOCK_FAILED:         return 268; // 6422~8549 bytes @ 24kHz
+    case RTP_UNINSTALL_DIALOG:      return 8;   // 183 bytes @ 24kHz
+    case RTP_SCREENSHOT:            return 84;  // 2002~2016 bytes @ 24kHz
+    case RTP_LOCKSCREEN_CAMERA:     return 10;  // 232 bytes @ 24kHz
+    case RTP_LAUNCHER_ICON_SEL:     return 15;  // 275~366 bytes @ 24kHz
+    case RTP_NEW_ICONFOLDER:        return 8;   // 193 bytes @ 24kHz
+    case RTP_NOTIFICATION_REMOVE:   return 10;  // 234 bytes @ 24kHz
+    case RTP_GESTURE_BACK_PULL:     return 31;  // 683~735 bytes @ 24kHz
+    case RTP_GESTURE_BACK_RELEASE:  return 23;  // 494~559 bytes @ 24kHz
+    case RTP_ALERT:                 return 170; // 4089 bytes @ 24kHz
+    case RTP_FEEDBACK_NEGATIVE_LT:  return 117; // 2784~2812 bytes @ 24kHz
+    case RTP_FEEDBACK_NEUTRAL:      return 14;  // 307~344 bytes @ 24kHz
+    case RTP_FEEDBACK_POSITIVE:     return 137; // 3226~3298 bytes @ 24kHz
+    case RTP_FINGERPRINT_RECORD:    return 31;  // 683~735 bytes @ 24kHz
+    case RTP_LOCKDOWN:              return 64;  // 1523~1543 bytes @ 24kHz
+    case RTP_TODO_ALLDONE:          return 444; // 10530~10664 bytes @ 24kHz
+    default:                        return 0;
+    }
+}
+
+static int getRtpIdForPrimitive(CompositePrimitive primitive) {
+    switch (primitive) {
+    case CompositePrimitive::NOOP:
+        return INVALID_VALUE;
+    case CompositePrimitive::CLICK:
+    case CompositePrimitive::LIGHT_TICK:
+        return RTP_FEEDBACK_NEUTRAL;     // 166: feedback_neutral_rtp.bin
+    case CompositePrimitive::THUD:
+        return RTP_GESTURE_UPSLIDE;      // 72: Gesture_UpSlide_RTP.bin
+    case CompositePrimitive::SPIN:
+    case CompositePrimitive::SLOW_RISE:
+        return RTP_GESTURE_UPSLIDE;      // 72: Gesture_UpSlide_RTP.bin
+    case CompositePrimitive::QUICK_RISE:
+    case CompositePrimitive::LOW_TICK:
+        return RTP_GESTURE_BACK_PULL;    // 162: Gesture_Back_Pull_RTP.bin
+    case CompositePrimitive::QUICK_FALL:
+        return RTP_GESTURE_BACK_RELEASE; // 163: Gesture_Back_Release_RTP.bin
+    default:
+        return RTP_FEEDBACK_NEUTRAL;     // 166
+    }
+}
+
+static int getEffectId(Effect effect) {
+    switch (effect) {
+    // Standard AOSP effects mapped to Xiaomi factory RTP waveforms
+    case Effect::CLICK:
+        return RTP_FEEDBACK_NEUTRAL;     // 166: feedback_neutral_rtp.bin (13~14ms)
+    case Effect::DOUBLE_CLICK:
+        return RTP_LOCKDOWN;             // 169: lockdown_rtp.bin (64ms)
+    case Effect::TICK:
+        return RTP_GESTURE_BACK_PULL;    // 162: Gesture_Back_Pull_RTP.bin (29~31ms)
+    case Effect::THUD:
+        return RTP_GESTURE_UPSLIDE;      // 72: Gesture_UpSlide_RTP.bin (208ms)
+    case Effect::POP:
+        return RTP_FEEDBACK_NEGATIVE_LT; // 165: feedback_negative_light_rtp.bin (116~117ms)
+    case Effect::HEAVY_CLICK:
+        return RTP_FEEDBACK_POSITIVE;    // 167: feedback_positive_rtp.bin (134~137ms)
+    case Effect::TEXTURE_TICK:
+        return RTP_UNINSTALL_DIALOG;     // 84: uninstall_dialog_rtp.bin (8ms)
+
+    // Dedicated RAM hardware waveforms (AW8697 SRAM loaded waveforms)
+    case Effect::RINGTONE_1:
+        return 0;                        // RAM ID 0: wf_0 (CLICK, 20ms)
+    case Effect::RINGTONE_2:
+        return 1;                        // RAM ID 1: wf_1 (DOUBLE CLICK, 20ms)
+    case Effect::RINGTONE_3:
+        return 2;                        // RAM ID 2: wf_2 (TICK, 20ms)
+    case Effect::RINGTONE_4:
+        return 4;                        // RAM ID 4: wf_4 (POP, 28ms)
+    case Effect::RINGTONE_5:
+        return 5;                        // RAM ID 5: wf_5 (HEAVY CLICK, 20ms)
+
+    // Specialized factory RTP waveforms (common across 10s/12x/k40)
+    case Effect::RINGTONE_6:
+        return RTP_LOCKSCREEN_CAMERA;    // 86: lockscreen_camera_entry_rtp.bin (10ms)
+    case Effect::RINGTONE_7:
+        return RTP_NEW_ICONFOLDER;       // 91: new_iconfolder_rtp.bin (8ms)
+    case Effect::RINGTONE_8:
+        return RTP_GESTURE_BACK_RELEASE; // 163: Gesture_Back_Release_RTP.bin (21~23ms)
+    case Effect::RINGTONE_9:
+        return RTP_LAUNCHER_ICON_SEL;    // 88: launcher_icon_selection_rtp.bin (11~15ms)
+    case Effect::RINGTONE_10:
+        return RTP_NOTIFICATION_REMOVE;  // 92: notification_remove_rtp.bin (10ms)
+    case Effect::RINGTONE_11:
+        return RTP_SCREENSHOT;           // 85: screenshot_rtp.bin (83~84ms)
+    case Effect::RINGTONE_12:
+        return RTP_TODO_ALLDONE;         // 171: todo_alldone_rtp.bin (439~444ms)
+    case Effect::RINGTONE_13:
+        return RTP_ALERT;                // 164: alert_rtp.bin (170ms)
+    case Effect::RINGTONE_14:
+        return RTP_FINGERPRINT_RECORD;   // 168: fingerprint_record_rtp.bin (29~31ms)
+    case Effect::RINGTONE_15:
+        return RTP_UNLOCK_FAILED;        // 76: Unlock_Failed_RTP.bin (268~356ms)
+    default:
+        return RTP_FEEDBACK_NEUTRAL;     // 166
+    }
+}
+#endif // USE_XIAOMI_AW8697
+
 /** Play vibration
  *
  *  @param effectId:  ID of the predefined effect will be played. If effectId is valid
@@ -283,7 +407,21 @@ int InputFFDevice::play(int effectId, uint32_t timeoutMs, long *playLengthMs) {
 
         mCurrAppId = effect.id;
         if (effectId != INVALID_VALUE && playLengthMs != NULL) {
+#ifdef USE_XIAOMI_AW8697
+            long rtpDur = getRtpDurationMs(effectId);
+            if (rtpDur > 0) {
+                *playLengthMs = rtpDur;
+            } else if (data[1] > 0 && data[2] > 0 && data[2] < 5000) {
+                *playLengthMs = data[2];
+            } else {
+                *playLengthMs = data[1] * 1000 + data[2];
+            }
+            if (*playLengthMs <= 0 || *playLengthMs >= 5000) {
+                *playLengthMs = 25;
+            }
+#else
             *playLengthMs = data[1] * 1000 + data[2];
+#endif
 #ifdef USE_EFFECT_STREAM
             if (stream != NULL && stream->play_rate_hz != 0)
                 *playLengthMs = ((stream->length * 1000) / stream->play_rate_hz) + 1;
@@ -384,6 +522,25 @@ int InputFFDevice::playPrimitive(int primitiveId, float amplitude, long *playLen
         return -1;
     }
 
+#ifdef USE_XIAOMI_AW8697
+    int rtpId = getRtpIdForPrimitive(static_cast<CompositePrimitive>(primitiveId));
+    if (rtpId == INVALID_VALUE || amplitude <= 0.0f) {
+        if (playLengthMs != NULL)
+            *playLengthMs = 0;
+        return 0;
+    }
+
+    // Map amplitude across [LIGHT_MAGNITUDE, STRONG_MAGNITUDE] (16383 ~ 32767)
+    // to match aw8697 kernel gain curve [0x30, 0x80].
+    tmp = LIGHT_MAGNITUDE + (int32_t)(amplitude * (STRONG_MAGNITUDE - LIGHT_MAGNITUDE));
+    if (tmp > STRONG_MAGNITUDE)
+        tmp = STRONG_MAGNITUDE;
+    mCurrMagnitude = tmp;
+
+    ret = play(rtpId, INVALID_VALUE, playLengthMs);
+    if (ret != 0)
+        ALOGE("Failed to play primitive %d (rtpId %d)", primitiveId, rtpId);
+#else
     primitiveId |= PRIMITIVE_ID_MASK;
     tmp = (uint8_t)(amplitude * 0xff) * STRONG_MAGNITUDE / 255;
     mCurrMagnitude = tmp;
@@ -391,6 +548,7 @@ int InputFFDevice::playPrimitive(int primitiveId, float amplitude, long *playLen
     ret = play(primitiveId, INVALID_VALUE, playLengthMs);
     if (ret != 0)
         ALOGE("Failed to play primitive %d", primitiveId);
+#endif
 
     return ret;
 }
@@ -562,7 +720,9 @@ VibratorOL::~VibratorOL() {
         close(pipefd[1]);
 }
 
+#ifndef USE_XIAOMI_AW8697
 static int getPrimitiveDurationFromSysfs(uint32_t primitive_id, int32_t* durationMs);
+#endif
 
 ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
     *_aidl_return = IVibrator::CAP_ON_CALLBACK;
@@ -576,9 +736,9 @@ ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
         *_aidl_return |= IVibrator::CAP_AMPLITUDE_CONTROL;
     if (ff.mSupportEffects) {
         *_aidl_return |= IVibrator::CAP_PERFORM_CALLBACK;
+#if !defined(USE_EFFECT_STREAM) && !defined(USE_XIAOMI_AW8697)
         int32_t primitiveDuration = 0;
         uint32_t primitiveId = static_cast<uint32_t>(CompositePrimitive::CLICK);
-#ifndef USE_EFFECT_STREAM
         getPrimitiveDurationFromSysfs(primitiveId, &primitiveDuration);
         if (primitiveDuration != 0)
 #else
@@ -657,6 +817,10 @@ ndk::ScopedAStatus VibratorOL::perform(Effect effect, EffectStrength es, const s
     if (ledVib.mDetected)
         return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 
+#ifdef USE_XIAOMI_AW8697
+    if (effect < Effect::CLICK || effect > Effect::TEXTURE_TICK)
+        return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
+#else
     ALOGD("Vibrator perform effect %d", effect);
 
     if (Offload.mEnabled == 1) {
@@ -673,11 +837,20 @@ ndk::ScopedAStatus VibratorOL::perform(Effect effect, EffectStrength es, const s
 #endif
              return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
     }
+#endif
 
     if (es != EffectStrength::LIGHT && es != EffectStrength::MEDIUM && es != EffectStrength::STRONG)
         return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 
+#ifdef USE_XIAOMI_AW8697
+    int effectId = getEffectId(effect);
+    ALOGD("Vibrator perform effect=%d -> %s=%d, strength=%d",
+          static_cast<int>(effect), effectId < 10 ? "ramId" : "rtpId",
+          effectId, static_cast<int>(es));
+    ret = ff.playEffect(effectId, es, &playLengthMs);
+#else
     ret = ff.playEffect((static_cast<int>(effect)), es, &playLengthMs);
+#endif
     if (ret != 0)
         return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_SERVICE_SPECIFIC));
 
@@ -698,6 +871,15 @@ ndk::ScopedAStatus VibratorOL::getSupportedEffects(std::vector<Effect>* _aidl_re
     if (ledVib.mDetected)
         return ndk::ScopedAStatus::ok();
 
+#ifdef USE_XIAOMI_AW8697
+    *_aidl_return = {Effect::CLICK, Effect::DOUBLE_CLICK, Effect::TICK, Effect::THUD,
+                     Effect::POP, Effect::HEAVY_CLICK, Effect::TEXTURE_TICK,
+                     Effect::RINGTONE_1, Effect::RINGTONE_2, Effect::RINGTONE_3,
+                     Effect::RINGTONE_4, Effect::RINGTONE_5, Effect::RINGTONE_6,
+                     Effect::RINGTONE_7, Effect::RINGTONE_8, Effect::RINGTONE_9,
+                     Effect::RINGTONE_10, Effect::RINGTONE_11, Effect::RINGTONE_12,
+                     Effect::RINGTONE_13, Effect::RINGTONE_14, Effect::RINGTONE_15};
+#else
         if (Offload.mEnabled == 1) {
             *_aidl_return = {Effect::CLICK, Effect::DOUBLE_CLICK, Effect::TICK, Effect::THUD,
                              Effect::POP, Effect::HEAVY_CLICK, Effect::RINGTONE_12,
@@ -717,6 +899,7 @@ ndk::ScopedAStatus VibratorOL::getSupportedEffects(std::vector<Effect>* _aidl_re
         if (stream)
             _aidl_return->push_back(static_cast<Effect>(effectId));
     }
+#endif
 #endif
 
     return ndk::ScopedAStatus::ok();
@@ -794,6 +977,7 @@ ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimi
     return ndk::ScopedAStatus::ok();
 }
 
+#ifndef USE_XIAOMI_AW8697
 static int getPrimitiveDurationFromSysfs(uint32_t primitive_id, int32_t* durationMs) {
     int count = 0;
     int fd = 0;
@@ -854,11 +1038,16 @@ close_fd:
 
     return ret;
 }
+#endif
 
 ndk::ScopedAStatus VibratorOL::getPrimitiveDuration(CompositePrimitive primitive,
                                                   int32_t* durationMs) {
+#if defined(USE_EFFECT_STREAM) || !defined(USE_XIAOMI_AW8697)
     uint32_t primitive_id = static_cast<uint32_t>(primitive);
+#endif
+#ifndef USE_XIAOMI_AW8697
     int ret = 0;
+#endif
 
 #ifdef USE_EFFECT_STREAM
     primitive_id |= PRIMITIVE_ID_MASK ;
@@ -877,11 +1066,26 @@ ndk::ScopedAStatus VibratorOL::getPrimitiveDuration(CompositePrimitive primitive
         return ndk::ScopedAStatus::ok();
     }
 
+#ifdef USE_XIAOMI_AW8697
+    if (primitive == CompositePrimitive::NOOP) {
+        *durationMs = 0;
+        return ndk::ScopedAStatus::ok();
+    }
+
+    int rtpId = getRtpIdForPrimitive(primitive);
+    *durationMs = getRtpDurationMs(rtpId);
+    if (*durationMs <= 0) {
+        *durationMs = 15;
+    }
+
+    ALOGD("primitive-%d (rtpId %d) duration is %dms", static_cast<int>(primitive), rtpId, *durationMs);
+#else
     ret = getPrimitiveDurationFromSysfs(primitive_id, durationMs);
     if (ret < 0)
         return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
 
     ALOGD("primitive-%d duration is %dms", primitive, *durationMs);
+#endif
 
     return ndk::ScopedAStatus::ok();
 }
