@@ -39,6 +39,8 @@
 #include <sys/ioctl.h>
 #include <sys/epoll.h>
 #include <sys/poll.h>
+#include <cmath>
+#include <cstdlib>
 #include <thread>
 
 #include "Vibrator.h"
@@ -80,6 +82,68 @@ namespace vibrator {
 
 static const char LED_DEVICE[] = "/sys/class/leds/vibrator";
 static const char HAPTICS_SYSFS[] = "/sys/class/qcom-haptics";
+#ifdef USE_XIAOMI_AW8697
+static const char kF0PathProp[] = "ro.vendor.haptic.f0_path";
+static const char kResonantFreqProp[] = "ro.vendor.haptic.resonant_freq";
+static const char kQFactorProp[] = "ro.vendor.haptic.q_factor";
+static const char *const kDefaultF0ValuePaths[] = {
+    "/sys/devices/platform/soc/a8c000.i2c/i2c-2/2-005a/f0_value",
+    "/sys/devices/platform/soc/a8c000.i2c/i2c-3/3-005a/f0_value",
+    "/sys/devices/platform/soc/884000.i2c/i2c-3/3-005a/f0_value",
+    "/sys/class/leds/vibrator/f0_value",
+};
+
+static float readPositiveFloatProperty(const char *propName) {
+    char buf[PROPERTY_VALUE_MAX] = {0};
+    if (property_get(propName, buf, "") <= 0) {
+        return 0.0f;
+    }
+    char *end = nullptr;
+    float val = strtof(buf, &end);
+    if (end == buf || !std::isfinite(val) || val <= 0.0f) {
+        return 0.0f;
+    }
+    return val;
+}
+
+static float readF0HzFromPath(const char *path) {
+    if (path == nullptr || path[0] == '\0') {
+        return 0.0f;
+    }
+    FILE *fp = fopen(path, "r");
+    if (fp == nullptr) {
+        return 0.0f;
+    }
+    int32_t f0Tenths = 0;
+    int parsed = fscanf(fp, "%d", &f0Tenths);
+    fclose(fp);
+    if (parsed == 1 && f0Tenths > 0) {
+        return static_cast<float>(f0Tenths) / 10.0f;
+    }
+    return 0.0f;
+}
+
+static float readResonantFrequencyHz() {
+    char f0Path[PROPERTY_VALUE_MAX] = {0};
+    if (property_get(kF0PathProp, f0Path, "") > 0) {
+        float freqHz = readF0HzFromPath(f0Path);
+        if (freqHz > 0.0f) {
+            return freqHz;
+        }
+    }
+    for (const char *path : kDefaultF0ValuePaths) {
+        float freqHz = readF0HzFromPath(path);
+        if (freqHz > 0.0f) {
+            return freqHz;
+        }
+    }
+    return readPositiveFloatProperty(kResonantFreqProp);
+}
+
+static float readQFactor() {
+    return readPositiveFloatProperty(kQFactorProp);
+}
+#endif
 
 static constexpr int32_t ComposeDelayMaxMs = 1000;
 static constexpr int32_t ComposeSizeMax = 256;
@@ -750,6 +814,12 @@ ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
     }
     if (ff.mSupportExternalControl)
         *_aidl_return |= IVibrator::CAP_EXTERNAL_CONTROL;
+#ifdef USE_XIAOMI_AW8697
+    if (readResonantFrequencyHz() > 0.0f)
+        *_aidl_return |= IVibrator::CAP_GET_RESONANT_FREQUENCY;
+    if (readQFactor() > 0.0f)
+        *_aidl_return |= IVibrator::CAP_GET_Q_FACTOR;
+#endif
 
     ALOGD("QTI Vibrator reporting capabilities: %d", *_aidl_return);
     return ndk::ScopedAStatus::ok();
@@ -1248,11 +1318,35 @@ ndk::ScopedAStatus VibratorOL::alwaysOnDisable(int32_t id __unused) {
     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 }
 
-ndk::ScopedAStatus VibratorOL::getResonantFrequency(float *resonantFreqHz __unused) {
+ndk::ScopedAStatus VibratorOL::getResonantFrequency(float *resonantFreqHz) {
+#ifdef USE_XIAOMI_AW8697
+    if (resonantFreqHz == nullptr) {
+        return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_ILLEGAL_ARGUMENT));
+    }
+    float freqHz = readResonantFrequencyHz();
+    if (freqHz > 0.0f) {
+        *resonantFreqHz = freqHz;
+        return ndk::ScopedAStatus::ok();
+    }
+#else
+    (void)resonantFreqHz;
+#endif
     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 }
 
-ndk::ScopedAStatus VibratorOL::getQFactor(float *qFactor __unused) {
+ndk::ScopedAStatus VibratorOL::getQFactor(float *qFactor) {
+#ifdef USE_XIAOMI_AW8697
+    if (qFactor == nullptr) {
+        return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_ILLEGAL_ARGUMENT));
+    }
+    float q = readQFactor();
+    if (q > 0.0f) {
+        *qFactor = q;
+        return ndk::ScopedAStatus::ok();
+    }
+#else
+    (void)qFactor;
+#endif
     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 }
 

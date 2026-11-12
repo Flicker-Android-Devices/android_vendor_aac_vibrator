@@ -284,6 +284,14 @@ public:
         VibratorSelectionLock.unlock();
         return status;
     }
+
+    ndk::ScopedAStatus getResonantFrequency(float* resonantFreqHz) {
+        return mVibratorOL.getResonantFrequency(resonantFreqHz);
+    }
+
+    ndk::ScopedAStatus getQFactor(float* qFactor) {
+        return mVibratorOL.getQFactor(qFactor);
+    }
 };
 
 
@@ -362,12 +370,12 @@ ndk::ScopedAStatus Vibrator::alwaysOnDisable(int32_t id __unused) {
     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
 }
 
-ndk::ScopedAStatus Vibrator::getResonantFrequency(float* resonantFreqHz __unused) {
-    return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
+ndk::ScopedAStatus Vibrator::getResonantFrequency(float* resonantFreqHz) {
+    return pImpl->getResonantFrequency(resonantFreqHz);
 }
 
-ndk::ScopedAStatus Vibrator::getQFactor(float* qFactor __unused) {
-    return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
+ndk::ScopedAStatus Vibrator::getQFactor(float* qFactor) {
+    return pImpl->getQFactor(qFactor);
 }
 
 ndk::ScopedAStatus Vibrator::getFrequencyResolution(float* freqResolutionHz __unused) {
