@@ -800,15 +800,15 @@ ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
         *_aidl_return |= IVibrator::CAP_AMPLITUDE_CONTROL;
     if (ff.mSupportEffects) {
         *_aidl_return |= IVibrator::CAP_PERFORM_CALLBACK;
-#if !defined(USE_EFFECT_STREAM) && !defined(USE_XIAOMI_AW8697)
+#ifdef USE_XIAOMI_AW8697
+        std::vector<CompositePrimitive> supportedPrimitives;
+        getSupportedPrimitives(&supportedPrimitives);
+        if (supportedPrimitives.size() > 0)
+#else
         int32_t primitiveDuration = 0;
         uint32_t primitiveId = static_cast<uint32_t>(CompositePrimitive::CLICK);
         getPrimitiveDurationFromSysfs(primitiveId, &primitiveDuration);
         if (primitiveDuration != 0)
-#else
-        std::vector<CompositePrimitive> supportedPrimitives;
-        getSupportedPrimitives(&supportedPrimitives);
-        if (supportedPrimitives.size() > 0)
 #endif
             *_aidl_return |= IVibrator::CAP_COMPOSE_EFFECTS;
     }
@@ -1024,7 +1024,6 @@ ndk::ScopedAStatus VibratorOL::getCompositionSizeMax(int32_t* maxSize) {
 }
 
 ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimitive>* supported) {
-#ifndef USE_EFFECT_STREAM
     *supported =  {
         CompositePrimitive::NOOP,   CompositePrimitive::CLICK,
         CompositePrimitive::THUD,   CompositePrimitive::SPIN,
@@ -1032,18 +1031,6 @@ ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimi
         CompositePrimitive::QUICK_FALL, CompositePrimitive::LIGHT_TICK,
         CompositePrimitive::LOW_TICK,
     };
-#else
-    for (int32_t primitiveId = static_cast<int32_t>(CompositePrimitive::NOOP);
-         primitiveId <= static_cast<int32_t>(CompositePrimitive::LOW_TICK);
-         primitiveId++) {
-        const struct effect_stream *stream;
-        int32_t effectId  = primitiveId | PRIMITIVE_ID_MASK;
-
-        stream = get_effect_stream(effectId);
-        if (stream)
-            supported->push_back(static_cast<CompositePrimitive>(primitiveId));
-    }
-#endif
     return ndk::ScopedAStatus::ok();
 }
 
