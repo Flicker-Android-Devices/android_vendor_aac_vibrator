@@ -1092,7 +1092,7 @@ ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimi
     if (ledVib.mDetected || !ff.mSupportEffects)
         return ndk::ScopedAStatus::ok();
 
-#if defined(USE_EFFECT_STREAM) || defined(USE_XIAOMI_AW8697)
+#if defined(USE_XIAOMI_AW8697) && !defined(USE_EFFECT_STREAM)
     *supported = {
         CompositePrimitive::NOOP,   CompositePrimitive::CLICK,
         CompositePrimitive::THUD,   CompositePrimitive::SPIN,
@@ -1112,10 +1112,19 @@ ndk::ScopedAStatus VibratorOL::getSupportedPrimitives(std::vector<CompositePrimi
 
     supported->clear();
     for (auto p : all_primitives) {
+#ifdef USE_EFFECT_STREAM
+        const struct effect_stream *stream;
+        int32_t effectId  = static_cast<int32_t>(p) | PRIMITIVE_ID_MASK;
+
+        stream = get_effect_stream(effectId);
+        if (stream)
+            supported->push_back(p);
+#else
         int32_t durationMs = 0;
         int ret = getPrimitiveDurationFromSysfs(static_cast<uint32_t>(p), &durationMs);
         if (ret >= 0)
             supported->push_back(p);
+#endif
     }
 
     return ndk::ScopedAStatus::ok();
