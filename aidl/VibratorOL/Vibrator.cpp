@@ -802,16 +802,9 @@ ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
         *_aidl_return |= IVibrator::CAP_AMPLITUDE_CONTROL;
     if (ff.mSupportEffects) {
         *_aidl_return |= IVibrator::CAP_PERFORM_CALLBACK;
-#ifdef USE_XIAOMI_AW8697
         std::vector<CompositePrimitive> supportedPrimitives;
         getSupportedPrimitives(&supportedPrimitives);
         if (supportedPrimitives.size() > 0)
-#else
-        int32_t primitiveDuration = 0;
-        uint32_t primitiveId = static_cast<uint32_t>(CompositePrimitive::CLICK);
-        getPrimitiveDurationFromSysfs(primitiveId, &primitiveDuration);
-        if (primitiveDuration != 0)
-#endif
             *_aidl_return |= IVibrator::CAP_COMPOSE_EFFECTS;
     }
     if (ff.mSupportExternalControl)
